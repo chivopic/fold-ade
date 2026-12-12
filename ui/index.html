@@ -21,7 +21,7 @@
 <section id="entry">
 <form>
 <div id="tags"></div>
-<textarea rows="3" placeholder="描述任务，或从项目中添加文件作为上下文…" maxlength="30000"></textarea>
+<textarea aria-label="任务描述" rows="3" placeholder="描述任务，或从项目中添加文件作为上下文…" maxlength="30000"></textarea>
 <div class="controls">
 <button type="button" id="attach" title="浏览并添加文件"><i data-i="clip"></i></button>
 <select id="mode" aria-label="执行权限"><option value="read">只读分析</option><option value="write">允许修改</option></select>
@@ -37,6 +37,7 @@
 <aside id="right">
 <header><i data-i="folder"></i><strong id="project"></strong><button id="refresh" title="刷新"><i data-i="refresh"></i></button></header>
 <nav><button class="on" id="files">文件</button><button id="changes">变更 <small>0</small></button></nav>
+<button hidden id="review"><i data-i="code"></i>用 Codex 审查变更</button>
 <div id="items"></div>
 <footer><i data-i="git"></i><span id="branch"></span></footer>
 </aside>

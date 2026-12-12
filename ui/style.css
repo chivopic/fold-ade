@@ -74,3 +74,12 @@ dialog pre{padding:0 22px 16px;max-height:65vh;overflow:auto}
 .controls select{min-width:0;padding:6px 4px}
 @media(max-width:1120px){#agent{display:none}#send{margin-left:auto}}
 @media(max-width:480px){.controls{gap:2px;font-size:11px}.controls select{padding:6px 0}#attach{padding:3px}#send{padding:7px}}
+#review{margin:12px 10px 0;color:#a14420;background:#fff2e8;justify-content:center;font-size:13px}
+#review:hover{background:#fbe6d6}
+.added,.removed,.hunk{display:block}
+.added{background:#e5f5e8;color:#205837}
+.removed{background:#ffebe6;color:#902c25}
+.hunk{background:#ebeff9;color:#35588b}
+.snippet{padding:10px 14px;background:#f6f6f4;border-radius:10px}
+.snippet button{margin-left:auto;font-size:12px;color:var(--muted)}
+.snippet pre{margin:0;white-space:pre;overflow-x:auto}

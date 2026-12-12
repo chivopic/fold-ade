@@ -98,9 +98,17 @@ function tags(){
     e.preventDefault();files=files.filter(f=>f!==path);tags()
   })
 }
-function preview(title,content,path){
+function preview(title,content,path,diff=false){
   $('dialog strong').textContent=title
   $('dialog pre').textContent=content||'（空文件）'
+  if(diff && content){
+    const pre=$('dialog pre')
+    pre.replaceChildren()
+    for(const line of content.split('\n')){
+      const cls=line.startsWith('@@')?'hunk':line.startsWith('+')?'added':line.startsWith('-')?'removed':''
+      el(pre,'span',line+'\n',cls)
+    }
+  }
   $('#add').hidden=!path
   $('#add').onclick=()=>{
     if(files.length>=10)return notify('最多添加 10 个文件')
@@ -143,23 +151,35 @@ async function view(showChanges){
   $('#files').classList.toggle('on',!changes)
   const items=$('#items')
   items.replaceChildren()
+  $('#review').hidden=!changes||!info.changes.length
   if(!changes)return list(items)
   if(!info.changes.length)el(items,'label',info.branch?'工作区干净':'请从 Git 仓库根目录启动')
   for(const {path,status} of info.changes){
     const b=el(items,'button')
     el(b,'span',path);el(b,'em',status)
-    b.onclick=async()=>preview(path,await api(status==='??'?'read':'diff',{path}),status.includes('D')?null:path)
+    b.title=path
+    const diff=status!=='??' && !info.unborn
+    b.onclick=async()=>preview(path,await api(diff?'diff':'read',{path}),status.includes('D')?null:path,diff)
   }
 }
 async function refresh(){
   info=await api('workspace')
   $('#version').textContent=info.codex||'未找到 Codex'
   $('footer b').classList.toggle('offline',!info.codex)
+  controls()
   $('#project').textContent=info.name
   $('#project').title=info.root
   $('#branch').textContent=info.branch||'本地目录'
   $('#changes small').textContent=info.changes.length
   await view(changes)
+}
+$('#review').onclick=()=>{
+  if(input.value.trim()&&!confirm('用审查提示替换未发送的草稿？'))return
+  $('#new').click()
+  input.value='请只读审查当前 Git 工作区所有未提交的改动，包括暂存、未暂存和新文件。跳过敏感配置。按严重程度列出可复现的问题、文件行号、影响和建议测试。如果没有发现问题，请指出尚未验证的风险。'
+  $('#right').classList.remove('show')
+  controls()
+  input.focus()
 }
 $('#refresh').onclick=refresh
 $('#files').onclick=()=>view(false)
@@ -211,6 +231,18 @@ function render(t){
       d.open=opened[index++]||false
       el(d,'summary','› '+event.body.split('\n')[0])
       el(d,'pre',event.body)
+    }else if(event.type==='agent_message'){
+      const answer=el(feed,'article')
+      const blocks=event.body.split(/`{3}/)
+      blocks.forEach((block,i)=>{
+        if(i%2===0)answer.append(document.createTextNode(block))
+        else {
+          const code=block.replace(/^[\w+-]*\n/,'')
+          const wrap=el(answer,'div','','snippet')
+          el(wrap,'button','复制代码').onclick=async()=>{await navigator.clipboard.writeText(code);notify('已复制代码')}
+          el(wrap,'pre',code)
+        }
+      })
     }else el(feed,'article',event.body,event.type)
   }
   el(feed,'label',states[t.state]+(t.elapsed!=null&&!['running','stopping'].includes(t.state)?' · '+(t.elapsed/1000).toFixed(1)+' 秒':''))

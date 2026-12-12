@@ -33,12 +33,16 @@ async function local(path) {
   check(!relative(root,file).split(sep).includes('..') && await realpath(file)===file,'路径不在项目内或为符号链接')
   return file
 }
+let version
 async function workspace(){
   const info={name:basename(root),root,branch:null,changes:[],codex:null}
-  try { info.codex=(await run('codex',['--version'],{timeout:4000})).stdout.trim() } catch {}
+  try {
+    version ??= (await run('codex',['--version'],{timeout:4000})).stdout.trim()
+    info.codex=version
+  } catch {}
   try {
     if((await git('rev-parse','--show-toplevel')).trim()!==root) return info
-    info.branch=(await git('rev-parse','--abbrev-ref','HEAD').catch(()=>git('symbolic-ref','--short','HEAD'))).trim()
+    info.branch=(await git('rev-parse','--abbrev-ref','HEAD').catch(()=>{info.unborn=true;return git('symbolic-ref','--short','HEAD')})).trim()
     info.changes=(await git('status','--porcelain=v1','-z','--no-renames','-uall')).split('\0').filter(Boolean)
       .filter(x=>!x.slice(3).split('/').some(s=>s.startsWith('.env'))).map(x=>({status:x.slice(0,2).trim(),path:x.slice(3)}))
   } catch {info.branch=null}
