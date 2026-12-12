@@ -1,3 +1,4 @@
+import {updates} from './updates.js'
 import {command,record} from './codex.js'
 import http from 'node:http'
 import {mkdir, copyFile, readFile, readdir, realpath, stat} from 'node:fs/promises'
@@ -43,6 +44,7 @@ async function workspace(){
   } catch {info.branch=null}
   return info
 }
+const stream=updates()
 let active=null, serial=0
 const tasks=[]
 function start({prompt,write,files,keep=false,effort='',resume=null}) {
@@ -65,13 +67,20 @@ function start({prompt,write,files,keep=false,effort='',resume=null}) {
   if(resume!==null)log('prompt',[prompt,...files].join('\n'))
   const child=spawn('codex',command(task,resume!==null),{cwd:root,detached:true})
   active={child,task}
+  stream.invalidate()
   let stderr=''
   child.stderr.on('data',s=>stderr=(stderr+s).slice(-3000))
   child.stdin.on('error',()=>{})
   child.stdin.end((files.length?'请先查阅这些项目文件 '+JSON.stringify(files)+'\n':'')+prompt)
   function log(type,body){
-    if(body) task.events.push({type,body:String(body).slice(0,24000)})
-    if(task.events.length>200) task.events.shift()
+    if(!body)return
+    task.events.push({type,body:String(body).slice(0,24000)})
+    task.bytes=(task.bytes||0)+(task.events.at(-1)?.body.length||0)
+    while(task.events.length>200 || task.bytes>300000) {
+      task.bytes-=task.events.shift().body.length
+      task.truncated=true
+    }
+    stream.invalidate()
   }
   createInterface({input:child.stdout}).on('line',line=>record(task,line,log))
   child.on('error',e=>log('error',e.message))
@@ -80,6 +89,7 @@ function start({prompt,write,files,keep=false,effort='',resume=null}) {
     if(task.state==='failed') log('error',stderr)
     task.elapsed=Date.now()-task.time
     active=null
+    stream.invalidate()
   })
   return task
 }
@@ -87,6 +97,7 @@ function stop(){
   if(!active || active.task.state==='stopping') return
   const job=active
   job.task.state='stopping'
+  stream.invalidate()
   function signal(sig){try{process.kill(-job.child.pid,sig)}catch{}}
   if(job.child.pid){
     signal('SIGTERM')
@@ -109,7 +120,7 @@ async function api(action,data){
     case 'diff':
       check((await workspace()).changes.some(c=>c.path===data.path))
       return git('--literal-pathspecs','diff','--no-ext-diff','--no-textconv','HEAD','--',data.path)
-    case 'tasks':return tasks.map(({events,...t})=>t)
+    case 'tasks':return tasks.map(({id,prompt,state,time})=>({id,prompt:prompt.slice(0,120),state,time}))
     case 'task':return tasks.find(t=>t.id===data.id)||null
     case 'start':return start(data)
     case 'stop':if(active?.task.id===data.id) stop()
@@ -123,6 +134,10 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
   try{
     check(req.headers.host===host)
+    if(req.method==='GET' && req.url==='/updates'){
+      check(req.headers['sec-fetch-site']==='same-origin'||req.headers.origin==='http://'+host)
+      return stream.subscribe(res)
+    }
     if(req.method==='GET'&&Object.hasOwn(assets,req.url)){
       res.setHeader('Content-Type',({'/':'text/html','/app.js':'text/javascript','/style.css':'text/css'})[req.url]+'; charset=utf-8')
       return res.end(await readFile(home+'ui/'+assets[req.url]))
@@ -136,4 +151,4 @@ const server=http.createServer(async(req,res)=>{
   }catch(e){res.writeHead(400);res.end(e.message)}
 })
 server.listen(Number(host.split(':')[1]),'127.0.0.1',()=>console.log('Fold → http://'+host+'  '+root))
-for(const sig of ['SIGINT','SIGTERM']) process.once(sig,()=>{stop(); server.close()})
+for(const sig of ['SIGINT','SIGTERM']) process.once(sig,()=>{stop(); stream.close(); server.close()})

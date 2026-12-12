@@ -78,6 +78,18 @@ process.stdin.on('data',c=>prompt+=c).on('end',()=>{
     const {id}=await api('start',{prompt:'fail',write:false,files:[]})
     assert.equal((await until(id,'failed')).events[0].body,'test error')
   })
+  await t.test('event stream syncs on connect and invalidates on task change',async()=>{
+    const controller=new AbortController()
+    try {
+      const r=await fetch(url+'/updates',{headers:{origin:url},signal:controller.signal})
+      assert.equal(r.headers.get('content-type'),'text/event-stream')
+      const reader=r.body.getReader()
+      assert.match(new TextDecoder().decode((await reader.read()).value),/data: sync/)
+      const {id}=await api('start',{prompt:'events',write:false,files:[]})
+      assert.match(new TextDecoder().decode((await reader.read()).value),/data: sync/)
+      await until(id,'done')
+    } finally {controller.abort()}
+  })
   await t.test('write mode, concurrency guard and cancellation',async()=>{
     const data={prompt:'wait',files:[],write:true}
     const {id}=await api('start',data)

@@ -204,6 +204,7 @@ function render(t){
   $('#title').textContent=t.prompt
   el(feed,'article',[t.prompt,...t.files].join('\n'),'prompt')
   el(feed,'small','Codex · '+(t.write?'允许修改':'只读分析'))
+  if(t.truncated)el(feed,'label','较早的输出已省略')
   for(const event of t.events){
     if(['command','command_execution','output'].includes(event.type)){
       const d=el(feed,'details')
@@ -219,9 +220,9 @@ function render(t){
   }
   if(bottom)feed.scrollTop=feed.scrollHeight
 }
-let polling=false
+let polling=false, pending=false
 async function poll(){
-  if(polling)return
+  if(polling){pending=true;return}
   polling=true
   try{
     const tasks=await api('tasks')
@@ -248,7 +249,10 @@ async function poll(){
       else if(!t)select(null)
     }
     if(!current)lastKey=''
-  }finally{polling=false}
+    }finally{
+    polling=false
+    if(pending){pending=false;void poll()}
+  }
 }
 let lastKey=''
 input.oninput=controls
@@ -270,5 +274,16 @@ document.onkeydown=e=>{
 }
 controls()
 await refresh()
-await poll()
-setInterval(()=>poll().catch(()=>{$('#version').textContent='服务已断开'}),900)
+const stream=new EventSource('/updates')
+stream.onmessage=()=>poll()
+stream.onerror=()=>{
+  $('#version').textContent='连接中断，重试中…'
+  $('footer b').classList.add('offline')
+  $('#send').disabled=true
+}
+stream.onopen=()=>{
+  if($('footer b').classList.contains('offline')) {
+    select(null)
+    refresh().then(controls)
+  }
+}
