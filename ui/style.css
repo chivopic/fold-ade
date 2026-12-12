@@ -69,3 +69,8 @@ dialog pre{padding:0 22px 16px;max-height:65vh;overflow:auto}
 @media(max-width:980px){#right{position:absolute;right:0;height:100%;box-shadow:-5px 0 24px #0001}#right:not(.show){display:none}}
 @media(max-width:720px){#left{position:absolute;height:100%;box-shadow:5px 0 24px #0001;z-index:1}#left:not(.show){display:none}#tips{gap:3px}#tips button{padding:6px;font-size:11px}#agent{font-size:11px}#welcome:not([hidden])+#entry{padding-bottom:2vh}}
 @media(max-height:630px){canvas{display:none}h1{margin:6px 0}}
+.usage,.copy{color:var(--muted);font:12px/1.6 ui-monospace,monospace}
+.copy{display:inline-flex;margin-left:10px}
+.controls select{min-width:0;padding:6px 4px}
+@media(max-width:1120px){#agent{display:none}#send{margin-left:auto}}
+@media(max-width:480px){.controls{gap:2px;font-size:11px}.controls select{padding:6px 0}#attach{padding:3px}#send{padding:7px}}

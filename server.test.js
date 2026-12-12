@@ -13,8 +13,13 @@ test('local workspace and CLI integration',{timeout:12000},async t=>{
 if(process.argv.includes('--version')){console.log('fake');process.exit()}
 let prompt=''
 process.stdin.on('data',c=>prompt+=c).on('end',()=>{
+  const thread='01234567-1234-1234-1234-123456789abc'
+  console.log(JSON.stringify({type:'thread.started',thread_id:thread}))
+  if(prompt==='follow' && process.argv.at(-2)!==thread)process.exit(2)
+  if(prompt==='fail')console.log(JSON.stringify({type:'turn.failed',error:{message:'test error'}}))
   const mode=process.argv[process.argv.indexOf('--sandbox')+1]
   console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:mode+prompt}}))
+  console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:50,output_tokens:10}}))
   if(prompt==='wait')setInterval(()=>{},1000)
 })
 `,{mode:0o755})
@@ -55,6 +60,23 @@ process.stdin.on('data',c=>prompt+=c).on('end',()=>{
   await t.test('read-only, file references and event parsing',async()=>{
     const task=await api('start',{prompt:'test',files:['codex'],write:false})
     assert.match((await until(task.id,'done')).events[0].body,/read-only.*codex/)
+  })
+  await t.test('only opt-in sessions can resume, with original permissions',async()=>{
+    const data={prompt:'first',files:[],write:false}
+    const temp=await api('start',data)
+    assert.equal((await until(temp.id,'done')).thread,undefined)
+    await assert.rejects(api('start',{...data,resume:temp.id}))
+    const {id}=await api('start',{...data,keep:true,effort:'high'})
+    await until(id,'done')
+    await assert.rejects(api('start',{...data,resume:id,write:true}))
+    await assert.rejects(api('start',{...data,effort:'bad'}))
+    await api('start',{...data,prompt:'follow',resume:id})
+    const {events}=await until(id,'done')
+    assert.deepEqual(events.map(e=>e.type),['agent_message','usage','prompt','agent_message','usage'])
+  })
+  await t.test('turn errors override a successful process exit',async()=>{
+    const {id}=await api('start',{prompt:'fail',write:false,files:[]})
+    assert.equal((await until(id,'failed')).events[0].body,'test error')
   })
   await t.test('write mode, concurrency guard and cancellation',async()=>{
     const data={prompt:'wait',files:[],write:true}

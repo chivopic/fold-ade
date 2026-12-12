@@ -24,7 +24,9 @@
 <textarea rows="3" placeholder="描述任务，或从项目中添加文件作为上下文…" maxlength="30000"></textarea>
 <div class="controls">
 <button type="button" id="attach" title="浏览并添加文件"><i data-i="clip"></i></button>
-<select aria-label="执行权限"><option value="read">只读分析</option><option value="write">允许修改</option></select>
+<select id="mode" aria-label="执行权限"><option value="read">只读分析</option><option value="write">允许修改</option></select>
+<select id="session" aria-label="会话模式" title="连续会话会由 Codex 在本机保存"><option value="temp">临时任务</option><option value="keep">连续会话</option></select>
+<select id="effort" aria-label="推理强度" title="使用 Codex 默认模型"><option value="">默认推理</option><option value="low">低推理</option><option value="medium">中推理</option><option value="high">高推理</option></select>
 <span id="agent">Codex CLI</span>
 <button id="send" title="运行任务"><i data-i="up"></i></button>
 </div>

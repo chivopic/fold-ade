@@ -78,8 +78,8 @@ async function api(name,data={}){
   if(!r.ok)throw Error(await r.text())
   return r.json()
 }
-const dialog=$('dialog'), input=$('textarea'), feed=$('#feed'), mode=$('select')
-let info,changes=false,files=[],current=null,busy=null,historyKey='',lastBody=''
+const dialog=$('dialog'), input=$('textarea'), feed=$('#feed'), mode=$('#mode'), session=$('#session')
+let selected=null,info,changes=false,files=[],current=null,busy=null,historyKey='',lastBody=''
 function toggle(id,limit,open){
   const narrow=innerWidth<=limit
   const panel=$(id), cls=narrow?'show':'hide'
@@ -112,10 +112,10 @@ function preview(title,content,path){
 $('#close').onclick=()=>dialog.close()
 $('#help').onclick=()=>preview('Fold · 使用说明',[
   '项目位置  '+info.root,
-  '每次任务独立运行。点击文件预览并添加路径，Codex 可自行读取项目中的其他文件。提交后可能消耗模型额度。',
+  '连续会话由 Codex 在本机保存，续聊沿用初始权限。临时任务独立运行。点击文件预览并添加路径，Codex 可自行读取项目中的其他文件。提交后可能消耗模型额度。',
   '默认只读分析。允许修改会直接编辑当前工作区，请先保存重要改动。停止任务不会回滚已写入的文件。',
   '⌘ / Ctrl + Enter  运行任务\n⌘ / Ctrl + K  新建任务\nEsc  关闭预览',
-  '任务记录只保留在本地服务内存中，最多 40 条。重启服务后清空。'
+  'Fold 任务列表最多保留 40 条，重启后清空。连续会话的记录仍由 Codex 管理。'
 ].join('\n\n'))
 async function list(parent,path=''){
   const rows=await api('list',{path})
@@ -170,11 +170,19 @@ function controls(){
   const stop=busy&&current===busy
   $('#send').replaceChildren(icon(stop?'stop':'up'))
   $('#send').title=stop?'停止任务':'运行任务'
-  $('#send').disabled=stop?false:!!busy||!input.value.trim()||!info?.codex
+  $('#send').disabled=stop?false:!!busy||!input.value.trim()||!info?.codex||!!(current&&!selected)||!!(selected?.keep&&!selected.thread)
   $('#agent').textContent=stop?'执行中':busy?'任务运行中':'Codex CLI'
-  input.placeholder=current?'输入独立任务，不继承上文…':'描述任务，或从项目中添加文件作为上下文…'
+  mode.disabled=session.disabled=!!selected?.keep
+  if(selected?.keep){
+    mode.value=selected.write?'write':'read'
+    session.value='keep'
+  }
+  input.placeholder=selected?.keep?'继续这段 Codex 会话…':current?'输入独立任务，不继承上文…':'描述任务，或从项目中添加文件作为上下文…'
 }
 function select(id){
+  selected=null
+  session.value='temp'
+  mode.value='read'
   current=id;lastKey='';lastBody='';historyKey=''
   feed.replaceChildren()
   $('#welcome').hidden=$('#tips').hidden=!!id
@@ -187,6 +195,7 @@ $('#new').onclick=()=>{input.value='';mode.value='read';files=[];tags();select(n
 function render(t){
   const body=JSON.stringify(t)
   if(lastBody===body)return
+  selected=t;controls()
   lastBody=body
   const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<80
   const opened=[...feed.querySelectorAll('details')].map(d=>d.open)
@@ -203,7 +212,11 @@ function render(t){
       el(d,'pre',event.body)
     }else el(feed,'article',event.body,event.type)
   }
-  el(feed,'label',states[t.state])
+  el(feed,'label',states[t.state]+(t.elapsed!=null&&!['running','stopping'].includes(t.state)?' · '+(t.elapsed/1000).toFixed(1)+' 秒':''))
+  if(t.keep && t.thread){
+    const copy=el(feed,'button','复制终端续聊命令','copy')
+    copy.onclick=async()=>{await navigator.clipboard.writeText('codex resume '+t.thread);notify('已复制，请在项目目录下运行')}
+  }
   if(bottom)feed.scrollTop=feed.scrollHeight
 }
 let polling=false
@@ -246,7 +259,7 @@ $('form').onsubmit=async e=>{
   if(!input.value.trim())return
   $('#send').disabled=true
   try{
-    const task=await api('start',{prompt:input.value.trim(),write:mode.value==='write',files})
+    const task=await api('start',{prompt:input.value.trim(),write:mode.value==='write',files,keep:session.value==='keep',effort:$('#effort').value,resume:selected?.keep?current:null})
     busy=task.id;input.value='';files=[];mode.value='read';tags();select(task.id);render(task);await poll()
   }finally{controls()}
 }

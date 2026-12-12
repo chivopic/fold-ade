@@ -1,3 +1,4 @@
+import {command,record} from './codex.js'
 import http from 'node:http'
 import {mkdir, copyFile, readFile, readdir, realpath, stat} from 'node:fs/promises'
 import {resolve, relative, basename, sep} from 'node:path'
@@ -44,14 +45,25 @@ async function workspace(){
 }
 let active=null, serial=0
 const tasks=[]
-function start({prompt,write,files}) {
+function start({prompt,write,files,keep=false,effort='',resume=null}) {
   check(!active,'已有任务运行中')
   check(typeof prompt==='string' && prompt.trim() && typeof write==='boolean')
   check(Array.isArray(files)&&files.length<=10&&files.every(x=>typeof x==='string'))
-  const task={id:++serial,prompt,write,files,time:Date.now(),state:'running',events:[]}
+  check(typeof keep==='boolean' && ['','low','medium','high'].includes(effort))
+  let task
+  if (resume!==null) {
+    task=tasks.find(t=>t.id===resume)
+    check(task?.keep && task.thread,'该任务不能续聊，请新建任务')
+    check(task.write===write,'续聊不能切换权限，请新建任务')
+    tasks.splice(tasks.indexOf(task),1)
+  } else {
+    task={id:++serial,prompt,write,files,keep,events:[]}
+  }
+  Object.assign(task,{time:Date.now(),state:'running',failed:false,effort})
   tasks.unshift(task)
   tasks.splice(40)
-  const child=spawn('codex',['exec','--json','--ephemeral','--skip-git-repo-check','--sandbox',write?'workspace-write':'read-only','-'],{cwd:root,detached:true})
+  if(resume!==null)log('prompt',[prompt,...files].join('\n'))
+  const child=spawn('codex',command(task,resume!==null),{cwd:root,detached:true})
   active={child,task}
   let stderr=''
   child.stderr.on('data',s=>stderr=(stderr+s).slice(-3000))
@@ -61,20 +73,12 @@ function start({prompt,write,files}) {
     if(body) task.events.push({type,body:String(body).slice(0,24000)})
     if(task.events.length>200) task.events.shift()
   }
-  createInterface({input:child.stdout}).on('line',line=>{
-    try {
-      const {type,item,error,message}=JSON.parse(line)
-      if(type==='item.started'&&item.command) log('command',item.command)
-      if(type==='item.completed'){
-        log(item.type,item.text||item.aggregated_output||item.changes?.map(c=>c.kind+' '+c.path).join('\n')||item.message)
-      }
-      if(type==='error'||type==='turn.failed') log('error',error?.message||message)
-    } catch {log('output',line)}
-  })
+  createInterface({input:child.stdout}).on('line',line=>record(task,line,log))
   child.on('error',e=>log('error',e.message))
   child.on('close',code=>{
-    task.state=task.state==='stopping'?'stopped':code===0?'done':'failed'
+    task.state=task.state==='stopping'?'stopped':code===0&&!task.failed?'done':'failed'
     if(task.state==='failed') log('error',stderr)
+    task.elapsed=Date.now()-task.time
     active=null
   })
   return task
