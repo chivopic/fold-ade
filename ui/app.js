@@ -1,3 +1,4 @@
+import { clock, timeline, demoTask } from './timeline.js'
 const $ = (s) => document.querySelector(s)
 const icons = {
   plus: 'M12 4v16M4 12h16',
@@ -321,6 +322,9 @@ const states = {
 }
 function controls() {
   const stop = busy && current === busy
+  $('#send').hidden = !!stop
+  mode.parentElement.classList.toggle('locked', !!stop)
+  input.rows = current ? 2 : 3
   $('#send').replaceChildren(icon(stop ? 'stop' : 'up'))
   $('#send').title = stop ? '停止任务' : '运行任务'
   $('#send').disabled = stop
@@ -343,6 +347,12 @@ function controls() {
       : '描述任务，或从项目中添加文件作为上下文…'
 }
 function select(id) {
+  clearInterval(demoTimer)
+  clearInterval(tick)
+  runbar.hidden = true
+  $('#entry').hidden = false
+  $('#latest').hidden = true
+  if (id !== 'demo' && location.hash === '#demo') history.replaceState(null, '', location.pathname)
   selected = null
   session.value = 'temp'
   mode.value = 'read'
@@ -366,60 +376,204 @@ $('#new').onclick = () => {
   input.focus()
   poll()
 }
+const runbar = $('#runbar')
+let demoTimer, tick
+function inline(parent, text) {
+  for (const token of text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g)) {
+    if (token.startsWith('**') && token.endsWith('**')) el(parent, 'strong', token.slice(2, -2))
+    else if (token.startsWith('`') && token.endsWith('`')) el(parent, 'code', token.slice(1, -1))
+    else parent.append(document.createTextNode(token))
+  }
+}
+function answer(parent, text) {
+  const article = el(parent, 'article', '', 'answer')
+  text.split(/`{3}/).forEach((block, i) => {
+    if (i % 2 === 0) inline(article, block)
+    else {
+      const code = block.replace(/^[\w+-]*\n/, '')
+      const wrap = el(article, 'div', '', 'snippet')
+      el(wrap, 'button', '复制代码').onclick = async () => {
+        await navigator.clipboard.writeText(code)
+        notify('已复制代码')
+      }
+      el(wrap, 'pre', code)
+    }
+  })
+}
+function rowView(event, isActive) {
+  const { type, body } = event
+  const row = document.createElement('div')
+  if (type === 'command' || type === 'output') {
+    const d = el(row, 'details', '', 'terminal')
+    const head = el(d, 'summary')
+    const mark = isActive
+      ? '●'
+      : event.bad
+        ? '!'
+        : event.active
+          ? '–'
+          : type === 'output'
+            ? '›'
+            : '✓'
+    el(head, 'b', mark, isActive ? 'working' : event.bad ? 'fault' : '')
+    const text = body
+      .replace(/^(?:\S*\/)?(?:zsh|bash|sh) -lc (.*)$/s, '$1')
+      .replace(/^(['"])(.*)\1$/s, '$2')
+    el(head, 'code', text.split('\n')[0])
+    const duration = event.duration != null ? (event.duration / 1000).toFixed(1) + 's' : ''
+    el(head, 'span', isActive ? '运行中' : event.bad ? '退出 ' + (event.exit ?? '异常') : duration)
+    el(head, 'i', '⌄')
+    el(
+      d,
+      'pre',
+      type === 'output'
+        ? body
+        : '$ ' +
+            body +
+            '\n\n' +
+            (event.output ||
+              (isActive ? '等待命令结束…' : event.active ? '未收到执行结果' : '无输出')),
+    )
+    d.open = !!event.bad
+  } else if (type === 'file_change') {
+    for (const line of body.split('\n')) {
+      const change = el(row, 'div', '', 'change')
+      const kind = line.split(' ')[0]
+      change.append(icon('file'))
+      el(change, 'span', { update: '修改', add: '新增', delete: '删除' }[kind] || kind)
+      el(change, 'code', line.slice(kind.length + 1))
+    }
+  } else if (type === 'plan') {
+    const plan = el(row, 'div', '', 'plan')
+    for (const line of body.split('\n'))
+      el(plan, 'div', line, line.startsWith('✓') ? 'checked' : '')
+  } else if (type === 'agent_message') answer(row, body)
+  else if (type === 'tool') el(row, 'div', '调用工具 · ' + body, 'change')
+  else if (type === 'error') el(row, 'pre', body, 'problem')
+  else el(row, 'article', body, type === 'prompt' ? 'prompt' : 'usage')
+  return row
+}
+function updateClock() {
+  if (selected) $('#elapsed').textContent = clock(Date.now() - selected.time)
+}
 function render(t) {
   const body = JSON.stringify(t)
   if (lastBody === body) return
   selected = t
   controls()
   lastBody = body
+  const { rows, commands, paths, active, live } = timeline(t)
   const bottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80
-  const opened = [...feed.querySelectorAll('details')].map((d) => d.open)
-  let index = 0
-  feed.replaceChildren()
-  $('#title').textContent = t.prompt
-  el(feed, 'article', [t.prompt, ...t.files].join('\n'), 'prompt')
-  el(feed, 'small', 'Codex · ' + (t.write ? '允许修改' : '只读分析'))
-  if (t.truncated) el(feed, 'label', '较早的输出已省略')
-  for (const event of t.events) {
-    if (['command', 'command_execution', 'output'].includes(event.type)) {
-      const d = el(feed, 'details')
-      d.open = opened[index++] || false
-      el(d, 'summary', '› ' + event.body.split('\n')[0])
-      el(d, 'pre', event.body)
-    } else if (event.type === 'agent_message') {
-      const answer = el(feed, 'article')
-      const blocks = event.body.split(/`{3}/)
-      blocks.forEach((block, i) => {
-        if (i % 2 === 0) answer.append(document.createTextNode(block))
-        else {
-          const code = block.replace(/^[\w+-]*\n/, '')
-          const wrap = el(answer, 'div', '', 'snippet')
-          el(wrap, 'button', '复制代码').onclick = async () => {
-            await navigator.clipboard.writeText(code)
-            notify('已复制代码')
-          }
-          el(wrap, 'pre', code)
-        }
-      })
-    } else el(feed, 'article', event.body, event.type)
+  $('#title').textContent = t.demo ? '运行演示 · 模拟数据，不执行命令' : t.prompt
+  runbar.hidden = false
+  runbar.dataset.state = t.state
+  $('#phase').textContent =
+    t.state === 'running' ? (active ? '正在执行命令' : 'Codex 工作中') : states[t.state]
+  clearInterval(tick)
+  if (live) {
+    updateClock()
+    tick = setInterval(updateClock, 1000)
+  } else $('#elapsed').textContent = clock(t.elapsed || 0)
+  $('#inspect').textContent = commands + ' 条命令 · ' + paths.length + ' 个文件'
+  $('#inspect').disabled = t.demo
+  $('#inspect').title = paths.join('\n') || '查看工作区变更'
+  $('#halt').hidden = !live && !t.demo
+  $('#halt').textContent = t.demo ? (live ? '结束演示' : '重新播放') : '停止'
+  $('#halt').disabled = t.state === 'stopping'
+  $('#entry').hidden = !!t.demo
+  if (!feed.firstChild) {
+    el(feed, 'article', [t.prompt, ...t.files].join('\n'), 'prompt')
+    const by = el(feed, 'div', '', 'byline')
+    el(by, 'b', '✳')
+    el(by, 'strong', 'Codex')
+    el(by, 'span', t.demo ? '模拟演示' : t.write ? '允许修改' : '只读分析')
+    if (t.keep) el(by, 'span', '连续会话')
+    el(feed, 'div', '', 'events')
+    el(feed, 'div', '', 'result')
   }
-  el(
-    feed,
-    'label',
-    states[t.state] +
-      (t.elapsed != null && !['running', 'stopping'].includes(t.state)
-        ? ' · ' + (t.elapsed / 1000).toFixed(1) + ' 秒'
-        : ''),
-  )
-  if (t.keep && t.thread) {
-    const copy = el(feed, 'button', '复制终端续聊命令', 'copy')
-    copy.onclick = async () => {
-      await navigator.clipboard.writeText('codex resume ' + t.thread)
-      notify('已复制，请在项目目录下运行')
+  const events = $('.events')
+  const existing = new Map([...events.children].map((n) => [n.dataset.key, n]))
+  const desired = []
+  if (t.truncated) desired.push({ seq: 'cut', type: 'notice', body: '较早的输出已省略' })
+  desired.push(...rows)
+  for (const [i, event] of desired.entries()) {
+    const key = String(event.seq ?? i)
+    const isActive = live && event.type === 'command' && event.active
+    const signature = JSON.stringify([event, isActive])
+    let node = existing.get(key)
+    if (node?.signature !== signature) {
+      const next = rowView(event, isActive)
+      next.dataset.key = key
+      next.signature = signature
+      if (node) {
+        if (node.querySelector('details[open]')) next.querySelector('details').open = true
+        node.replaceWith(next)
+      }
+      node = next
+    }
+    if (events.children[i] !== node) events.insertBefore(node, events.children[i] || null)
+    existing.delete(key)
+  }
+  for (const n of existing.values()) n.remove()
+  const result = $('.result')
+  result.replaceChildren()
+  if (live) {
+    const line = el(result, 'div', '', 'waiting')
+    el(line, 'b', '')
+    el(
+      line,
+      'span',
+      t.state === 'stopping' ? '正在停止…' : active ? '等待命令结果' : '等待 Codex 更新',
+    )
+  } else {
+    if (t.demo) el(result, 'button', '退出演示').onclick = () => select(null)
+    if (t.keep && t.thread)
+      el(result, 'button', '复制终端续聊命令').onclick = async () => {
+        await navigator.clipboard.writeText('codex resume ' + t.thread)
+        notify('已复制，请在项目目录下运行')
+      }
+    const last = rows.findLast((r) => r.type === 'agent_message')
+    if (last)
+      el(result, 'button', '复制回复').onclick = async () => {
+        await navigator.clipboard.writeText(last.body)
+        notify('已复制回复')
+      }
+    if (t.state === 'failed' || t.state === 'stopped') {
+      el(result, 'button', '取回提示词').onclick = () => {
+        if (input.value.trim() && !confirm('替换当前草稿？')) return
+        input.value = rows.findLast((r) => r.type === 'prompt')?.body || t.prompt
+        input.focus()
+        controls()
+      }
     }
   }
   if (bottom) feed.scrollTop = feed.scrollHeight
+  feed.onscroll()
 }
+feed.onscroll = () =>
+  ($('#latest').hidden = feed.hidden || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80)
+$('#latest').onclick = () => (feed.scrollTop = feed.scrollHeight)
+$('#inspect').onclick = async () => {
+  await refresh()
+  toggle('#right', 980, true)
+  view(true)
+}
+$('#halt').onclick = async () => {
+  if (current === 'demo') return selected.state === 'running' ? select(null) : playDemo()
+  if (current === busy) await api('stop', { id: current })
+}
+function playDemo() {
+  select('demo')
+  const start = Date.now()
+  const frame = () => {
+    const t = demoTask(start, Date.now())
+    render(t)
+    if (t.state === 'done') clearInterval(demoTimer)
+  }
+  frame()
+  demoTimer = setInterval(frame, 250)
+}
+$('#demo').onclick = playDemo
 let polling = false,
   pending = false
 async function poll() {
@@ -450,7 +604,11 @@ async function poll() {
       }
     }
     controls()
-    if (current && (key !== lastKey || busy === current || prev === current)) {
+    if (
+      current &&
+      current !== 'demo' &&
+      (key !== lastKey || busy === current || prev === current)
+    ) {
       const t = await api('task', { id: current })
       if (t?.id === current) {
         render(t)
@@ -478,7 +636,7 @@ document.querySelectorAll('[data-p]').forEach(
 )
 $('form').onsubmit = async (e) => {
   e.preventDefault()
-  if (busy) return current === busy ? await api('stop', { id: busy }) : undefined
+  if (busy || current === 'demo') return
   if (!input.value.trim()) return
   $('#send').disabled = true
   try {
@@ -503,7 +661,7 @@ $('form').onsubmit = async (e) => {
   }
 }
 document.onkeydown = (e) => {
-  if (dialog.open || !(e.metaKey || e.ctrlKey)) return
+  if (current === 'demo' || dialog.open || !(e.metaKey || e.ctrlKey)) return
   if (e.key === 'k') {
     e.preventDefault()
     $('#new').click()
@@ -512,6 +670,10 @@ document.onkeydown = (e) => {
 }
 controls()
 await refresh()
+if (location.hash === '#demo') playDemo()
+window.onhashchange = () => {
+  if (location.hash === '#demo') playDemo()
+}
 const stream = new EventSource('/updates')
 stream.onmessage = () => poll()
 stream.onerror = () => {

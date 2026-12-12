@@ -60,7 +60,7 @@ process.stdin.on('data',c=>prompt+=c).on('end',()=>{
     return r.json()
   }
   await t.test('assets, Git changes and diff', async () => {
-    for (const path of ['/', '/style.css', '/app.js'])
+    for (const path of ['/', '/style.css', '/app.js', '/timeline.js'])
       assert.equal((await fetch(url + path)).status, 200)
     assert.equal((await api('workspace')).codex, 'fake')
     assert.match(await api('diff', { path: 'codex' }), /update/)

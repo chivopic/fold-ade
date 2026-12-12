@@ -12,6 +12,7 @@
         ><strong>Fold</strong><small>ADE</small>
       </header>
       <button id="new"><i data-i="plus"></i>新建任务<kbd>⌘ K</kbd></button>
+      <button id="demo"><i data-i="code"></i>运行演示</button>
       <label>本次会话</label>
       <div id="history"></div>
       <footer>
@@ -25,7 +26,15 @@
         ><span id="title">新建任务</span
         ><button id="tree" title="项目文件"><i data-i="folder"></i></button>
       </header>
-      <section id="feed" hidden></section>
+      <section id="runbar" hidden>
+        <div class="pulse" aria-hidden="true"></div>
+        <strong role="status" id="phase"></strong>
+        <time id="elapsed"></time>
+        <button id="inspect" title="查看工作区变更"></button>
+        <button id="halt">停止</button>
+      </section>
+      <section id="feed" aria-label="Codex 执行记录" hidden></section>
+      <button hidden id="latest">↓ 回到最新</button>
       <section id="welcome">
         <canvas width="200" height="68" aria-label="夕阳下的松林和山间小屋"></canvas>
         <h1>今天想构建什么？</h1>

@@ -25,7 +25,26 @@ export function record(task, line, log) {
   ) {
     task.thread = thread_id
   }
-  if (type === 'item.started' && item?.command) log('command', item.command)
+  if (item?.type === 'command_execution' && item.command) {
+    const meta = { itemId: item.id, at: Date.now() }
+    if (type === 'item.started') return log('command', item.command, meta)
+    if (type === 'item.completed')
+      return log('result', item.aggregated_output || '', {
+        ...meta,
+        command: item.command.slice(0, 2000),
+        exit: item.exit_code,
+        status: item.status,
+      })
+  }
+  if (item?.type === 'todo_list' && Array.isArray(item.items)) {
+    return log('plan', item.items.map((row) => (row.completed ? '✓ ' : '○ ') + row.text).join('\n'))
+  }
+  if (item?.type === 'mcp_tool_call' && type === 'item.started') {
+    return log('tool', [item.server, item.tool].filter(Boolean).join(' / '))
+  }
+  if (item?.type === 'file_change' && item.status === 'failed') {
+    return log('error', '文件修改失败 ' + (item.changes || []).map((c) => c.path).join(', '))
+  }
   if (type === 'item.completed' && item) {
     const changes = item.changes?.map((c) => c.kind + ' ' + c.path).join('\n')
     const result =

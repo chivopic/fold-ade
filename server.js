@@ -124,9 +124,14 @@ function start({ prompt, write, files, keep = false, effort = '', resume = null 
   child.stdin.end(
     (files.length ? '请先查阅这些项目文件 ' + JSON.stringify(files) + '\n' : '') + prompt,
   )
-  function log(type, body) {
-    if (!body) return
-    task.events.push({ type, body: String(body).slice(0, 24000) })
+  function log(type, body, meta = {}) {
+    if (!body && type !== 'result') return
+    task.events.push({
+      ...meta,
+      seq: (task.seq = (task.seq || 0) + 1),
+      type,
+      body: String(body).slice(0, 24000),
+    })
     task.bytes = (task.bytes || 0) + (task.events.at(-1)?.body.length || 0)
     while (task.events.length > 200 || task.bytes > 300000) {
       task.bytes -= task.events.shift().body.length
@@ -212,7 +217,12 @@ async function api(action, data) {
       throw Error('未知操作')
   }
 }
-const assets = { '/': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js' }
+const assets = {
+  '/': 'index.html',
+  '/style.css': 'style.css',
+  '/app.js': 'app.js',
+  '/timeline.js': 'timeline.js',
+}
 const server = http.createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader(
@@ -230,8 +240,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && Object.hasOwn(assets, req.url)) {
       res.setHeader(
         'Content-Type',
-        { '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css' }[req.url] +
-          '; charset=utf-8',
+        {
+          '/': 'text/html',
+          '/timeline.js': 'text/javascript',
+          '/app.js': 'text/javascript',
+          '/style.css': 'text/css',
+        }[req.url] + '; charset=utf-8',
       )
       return res.end(await readFile(home + 'ui/' + assets[req.url]))
     }
