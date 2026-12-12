@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fold · ADE</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<aside id="left">
+<header><svg width="29" height="29" viewBox="0 0 30 30" fill="#e5673d"><path d="M2 4h27L17 16H2zM2 19h14L2 29z"/></svg><strong>Fold</strong><small>ADE</small></header>
+<button id="new"><i data-i="plus"></i>新建任务<kbd>⌘ K</kbd></button>
+<label>本次会话</label><div id="history"></div>
+<footer><b class="dot"></b><span id="version">连接中</span><button id="help" title="使用说明"><i data-i="help"></i></button></footer>
+</aside>
+<main>
+<header><button id="toggle" title="任务列表"><i data-i="panel"></i></button><span id="title">新建任务</span><button id="tree" title="项目文件"><i data-i="folder"></i></button></header>
+<section id="feed" hidden></section>
+<section id="welcome">
+<canvas width="200" height="68" aria-label="夕阳下的松林和山间小屋"></canvas>
+<h1>今天想构建什么？</h1>
+</section>
+<section id="entry">
+<form>
+<div id="tags"></div>
+<textarea rows="3" placeholder="描述任务，或从项目中添加文件作为上下文…" maxlength="30000"></textarea>
+<div class="controls">
+<button type="button" id="attach" title="浏览并添加文件"><i data-i="clip"></i></button>
+<select aria-label="执行权限"><option value="read">只读分析</option><option value="write">允许修改</option></select>
+<span id="agent">Codex CLI</span>
+<button id="send" title="运行任务"><i data-i="up"></i></button>
+</div>
+</form>
+<div id="tips"><button data-p="梳理项目结构，说明入口、核心逻辑和本地运行方式。"><i data-i="layers"></i>了解项目</button><button data-p="审查这个项目，按严重程度列出潜在缺陷，给出文件位置和复现方法。"><i data-i="bug"></i>排查问题</button><button data-p="为核心功能设计一组测试用例，覆盖边界情况，说明如何运行。"><i data-i="code"></i>设计测试</button></div>
+</section>
+</main>
+<aside id="right">
+<header><i data-i="folder"></i><strong id="project"></strong><button id="refresh" title="刷新"><i data-i="refresh"></i></button></header>
+<nav><button class="on" id="files">文件</button><button id="changes">变更 <small>0</small></button></nav>
+<div id="items"></div>
+<footer><i data-i="git"></i><span id="branch"></span></footer>
+</aside>
+<dialog><header><strong></strong><button id="add">添加到任务</button><button id="close" title="关闭"><i data-i="x"></i></button></header><pre></pre></dialog>
+<div id="notice" hidden></div>
+<script type="module" src="app.js"></script>
+</body></html>
